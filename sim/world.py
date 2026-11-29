@@ -133,6 +133,12 @@ class World:
         self.fire = FireTowers(self)
         self.grenades = Grenades(self)                     # 유황 척탄병의 단지와 불 (sim/grenade.py)
         self.pioneer = tribes.Pioneer(self)                # 개척: 다른 기후의 거점 → 부족 바꾸기 (sim/tribes.py)
+        from sim.caravan_market import Market
+        self.market = Market(self)                         # 사막 상단의 창고 (판 하나에 하나, 모든 나라가 함께 쓴다)
+        from sim.caravan import Caravans
+        self.caravans = Caravans(self)                     # 사막 상단의 오가기 (sim/caravan.py)
+        from sim.desert_army import DesertArmies
+        self.armies = DesertArmies(self)                   # 사막 군대: 돌아가는 상단을 턴 나라에 보복 (sim/desert_army.py)
         self.vision = None                                 # 전장의 안개 판이면 sim/vision.py Vision (server/session.py가 둔다)
         from sim.pasture import Pastures
         self.pastures = Pastures(self)                     # 목장 (야생 동물보다 먼저: 새 무리가 울타리 안에 생기지 않게)
@@ -689,7 +695,7 @@ class World:
                             self.diplo.friend, self.diplo.hurt, self.diplo.hits, b.last, u.fx_speed, u.fx_take, u.fx_deal, u.freeze,
                             u.gx, u.gy, u.form, R.FORMATION['leash'], R.FORMATION['direct'],
                             self.k_pot, self.pots, self.npot,
-                            sb['ush'], sb['n'], sb['x'], sb['y'], sb['own'], sb['hp'], sb['alive'], self.k_boat)
+                            sb['ush'], sb['n'], sb['x'], sb['y'], sb['own'], sb['hp'], sb['alive'], self.k_boat, R.CARAVAN_OWN, R.ARMY_OWN, R.HALL)
         self.fleet.kernel_back(sb)                          # 깎인 배 체력, 노리는 배를 돌려받는다
         if self.n_shots:                                    # 화면에 잠깐 그릴 공격 (화살, 칼부림)
             for row in self.shots[:self.n_shots].tolist():
@@ -718,6 +724,9 @@ class World:
         self.fleet.update(dt)
         self.pastures.update(dt)                            # 목장: 다 지으면 동물이 든다, 새끼, 무너지면 풀려난다
         self.diplo.update(dt)                               # 외교: 관계, 동맹 기간, 배신자
+        self.market.update(dt)                              # 사막 상단의 창고: 목표보다 적은 자원을 천천히 채운다
+        self.caravans.update(dt)                            # 사막 상단: 나타나 거점까지 오고, 교환하고, 돌아가 나간다
+        self.armies.update(dt)                              # 사막 군대: 보복하러 왔다가 물러간다
         # 무너진 건물
         dead = np.flatnonzero(b.alive[:b.n] & (b.hp[:b.n] <= 0))
         lost_halls = [int(b.own[i]) for i in dead if b.kind[i] == R.HALL]
@@ -818,7 +827,7 @@ class World:
     def _drown(self) -> None:
         u, m = self.units, self.map
         a = np.flatnonzero(u.alive[:u.n] & ~u.aboard[:u.n])
-        a = a[~u.air[a]]                                       # 날고 있으면 빠지지 않는다
+        a = a[~u.air[a] & (u.own[a] != R.CARAVAN_OWN)]       # 날고 있으면 빠지지 않는다, 사막 상단은 얕은 물을 걸어서 건넌다 (sim/caravan.py)
         wet = a[~m.walk[u.y[a].astype(int), u.x[a].astype(int)]]
         up = wet[self.k_fly[u.kind[wet]]]                      # 용기사는 발밑 얼음이 녹으면 날아오른다
         u.air[up] = True

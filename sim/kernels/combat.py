@@ -9,6 +9,8 @@
 (상성 k_vs × 숲 cover × 기후 fx_take × 외교 hurt, 비슷하면 지금 표적 → 가까운 쪽)을 노린다. 적 병사가 없으면 건물.
 배 (sbx, sby, sown, shp, salive): 원거리 병사는 사거리 안의 적 배도 표적으로 견준다 (배율 k_boat × hurt). ush[i]가 노리는 배 (이번 걸음의 번호),
 쏘면 shp를 깎는다 (가라앉히기는 sim/boats.py). 배 공격 명령 (ATTACK, ush): 사거리 안까지 길을 따라가 쏜다.
+사막 군대 (army, rules.ARMY_OWN)는 저절로 고를 때 거점 (hall_kind)을 고르지 않는다.
+사막 상단 편 (passive, rules.CARAVAN_OWN): 저절로 덤비지 않고, 다른 병사·망루도 저절로 치지 않는다 (명령받은 ATTACK만).
 진형 (uform): 제 자리 (ugx, ugy)에서 form_direct칸 안이면 거리 지도 대신 곧장 가 선다 (거리 지도 끝에 닿아도 제 자리까지).
 선 뒤 (IDLE)엔 제 자리를 지킨다: 근접은 제 자리에서 form_leash칸 안의 적만 쫓고, 궁수는 사거리 밖으로 쫓지 않는다, 밀리면 돌아온다.
 외교 (sim/diplomacy.py): friend[a, b]면 같은 편 (자기 나라, 동맹)이라 서로 치지 않는다. 받는 피해는 hurt[나라]배 (배신자).
@@ -48,7 +50,7 @@ def step(dt, n, ux, uy, uhp, uown, ukind, ustate, uslot, utgt, utgb, ubld, ucd, 
          walk, speed_mul, cover, fields, ready, tower_kind, tower_range, tower_dmg, tower_cd, neutral,
          shots, builders, friend, hurt, hits, blast, fx_speed, fx_take, fx_deal, ufreeze,
          ugx, ugy, uform, form_leash, form_direct, k_pot, pots, npot,
-         ush, nsb, sbx, sby, sown, shp, salive, k_boat):
+         ush, nsb, sbx, sby, sown, shp, salive, k_boat, passive, army, hall_kind):
     H, W = walk.shape
     gw = W // CELL + 1
     gh = H // CELL + 1
@@ -88,7 +90,7 @@ def step(dt, n, ux, uy, uhp, uown, ukind, ustate, uslot, utgt, utgb, ubld, ucd, 
                 utgb[i] = -1
                 ush[i] = -1
                 st = IDLE
-        engage = (st == IDLE or st == AMOVE) and o != neutral
+        engage = (st == IDLE or st == AMOVE) and o != neutral and o != passive   # 사막 상단 편 (passive)은 저절로 덤비지 않는다
         sight = k_sight[k]
         if engage:
             t = utgt[i]
@@ -122,7 +124,7 @@ def step(dt, n, ux, uy, uhp, uown, ukind, ustate, uslot, utgt, utgb, ubld, ucd, 
                     for gx in range(max(cx - rr, 0), min(cx + rr + 1, gw)):
                         j = head[gy * gw + gx]
                         while j >= 0:
-                            if friend[o, uown[j]] == 0 and uown[j] != neutral and not (uair[j] and not k_ranged[k]):
+                            if friend[o, uown[j]] == 0 and uown[j] != neutral and uown[j] != passive and not (uair[j] and not k_ranged[k]):
                                 d = (ux[j] - ux[i]) ** 2 + (uy[j] - uy[i]) ** 2
                                 if not k_ranged[k]:
                                     if d < bd:
@@ -148,7 +150,7 @@ def step(dt, n, ux, uy, uhp, uown, ukind, ustate, uslot, utgt, utgb, ubld, ucd, 
                 if best < 0:
                     bbest, bbd = -1, sight * sight
                     for b in range(nb):
-                        if balive[b] and friend[o, bown[b]] == 0:
+                        if balive[b] and friend[o, bown[b]] == 0 and not (o == army and bkind[b] == hall_kind):   # 사막 군대는 거점을 치지 않는다
                             d = (bx[b] - ux[i]) ** 2 + (by[b] - uy[i]) ** 2 - br[b] * br[b]
                             if d < bbd:
                                 bbest, bbd = b, d
@@ -358,7 +360,7 @@ def step(dt, n, ux, uy, uhp, uown, ukind, ustate, uslot, utgt, utgb, ubld, ucd, 
             for gx in range(max(cx - rr, 0), min(cx + rr + 1, gw)):
                 j = head[gy * gw + gx]
                 while j >= 0:
-                    if ualive[j] and friend[bown[b], uown[j]] == 0 and uown[j] != neutral:
+                    if ualive[j] and friend[bown[b], uown[j]] == 0 and uown[j] != neutral and uown[j] != passive:
                         d = (ux[j] - bx[b]) ** 2 + (uy[j] - by[b]) ** 2
                         if d < bd:
                             best, bd = j, d

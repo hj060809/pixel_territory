@@ -6,6 +6,7 @@
 //                       infantry/archer/lancer/horsearcher/rider/tortoise/grenadier/horsegrenadier 또는 보병/궁수/창기병/기마궁수/용기사/바위거북/척탄병/척탄기마병
 //   spawn warship 3     전함 (전함): 화면 가운데에서 가장 가까운 바다에 (한 번에 20척까지)
 //   raid                겨울 드래곤 습격을 지금 (겨울이 아니어도)
+//   army                사막 군대를 지금 내 나라에 (3초 뒤, 사막 상단이 오는 가장자리에서)
 //   tribe desert        개척 카드를 지금 (temperate/snow/desert 또는 온대/설원/사막): 첫 거점을 그 기후의 새 거점으로 친다
 // 서버도 같은 조건으로만 이 명령을 받는다 (멀티 판에서 치트를 막는다).
 
@@ -25,7 +26,7 @@ export class DevConsole {
     this.box.className = 'dev-console';
     this.box.style.display = 'none';
     this.el.className = 'dev-input';
-    this.el.placeholder = 'res 5000 · spawn infantry 20 · raid · tribe desert';
+    this.el.placeholder = 'res 5000 · spawn infantry 20 · raid · army · tribe desert';
     this.el.autocomplete = 'off';
     this.el.autocapitalize = 'off';
     this.el.spellcheck = false;
@@ -83,6 +84,8 @@ export class DevConsole {
       this.net.send({ t: 'dev', cmd: 'spawn', kind, n: Math.min(n, 200), x, y });
     } else if (cmd === 'raid' || cmd === '습격') {
       this.net.send({ t: 'dev', cmd: 'raid' });
+    } else if (cmd === 'army' || cmd === '사막군대') {           // 사막 군대 (sim/desert_army.py)
+      this.net.send({ t: 'dev', cmd: 'army' });
     } else if (cmd === 'tribe' || cmd === '부족') {                // 개척 카드 (sim/tribes.py Pioneer)
       const c = ['temperate', 'snow', 'desert'].indexOf((a ?? '').toLowerCase()) >= 0
         ? ['temperate', 'snow', 'desert'].indexOf((a ?? '').toLowerCase()) : ['온대', '설원', '사막'].indexOf(a ?? '');

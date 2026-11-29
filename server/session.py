@@ -19,6 +19,7 @@
     train    {kind:'infantry'|'archer'|'warship', buildings:[[칸,세대]...]}
     stop     {units}
     diplo    {act, to, ...}  외교 (상대 나라 번호 to)
+    caravan  {b:[칸,세대], r, a}  사막 상단 부르기 (sim/caravan.py)
     tribe    {accept}        개척 카드: 새 기후 부족으로 바꾸기 / 지금 부족 지키기 (sim/tribes.py Pioneer)
     surrender {}             항복 (내 나라를 모두 허물고 관전)
     leave    {}              판을 떠난다 (사람이 여럿인 판: 30초를 기다리지 않고 바로 조종자 없음)
@@ -26,7 +27,7 @@
     pause    {on, auto?}     speed {value: 1|2|4}            restart {}  (같은 지도로 새 판) — 사람 1명인 판에서만
 
 보내는 것 (JSON): start, msg, over, diplo, ack, error, fog {gw, gh, cell, rle | off} (전장의 안개 판: 0 안 가 봄, 1 가 봄, 2 보임), seats {away:[나라], gone:[나라]} (사람 나라의 접속 상태가 바뀔 때),
-                 chat {from: 나라, text}, tribe {tribes: [나라마다 부족], offers: [내 카드의 기후], dropped: [버린 기후]}
+                 chat {from: 나라, text}, market {pool: [자원 4], mine: 내 상단 | null}, tribe {tribes: [나라마다 부족], offers: [내 카드의 기후], dropped: [버린 기후]}
 
 연결이 끊기면 (detach) 그 자리는 잠시 비고, 같은 sid로 다시 접속하면 (attach) 전체 상태를 다시 보내고 이어 간다.
 걸음 안에서 오류가 나면 브라우저에 알리고 판을 멈춘다 (서버 로그에 자세히).
@@ -76,6 +77,7 @@ class Seat:
         self.tribe_v = -1                        # 마지막으로 보낸 부족·카드 판 (sim/tribes.py Pioneer)
         self.enc = None                          # 전장의 안개 판: 이 자리만의 상태 만들기 (보이는 것만)
         self.fog_v = None                        # 마지막으로 보낸 안개 격자 판
+        self.market_sig = None                   # 마지막으로 보낸 상단 창고·내 상단
         self.over_sent = False
         self.left = False                        # 오래 끊겨 (또는 스스로 나가) '조종자 없음'이 됐다
         self.quit = False                        # 메뉴로 스스로 나갔다 (끊김과 달리 돌아오지 않는다)
@@ -235,6 +237,7 @@ class GameSession:
             s.msg_seen = -1.0
             s.diplo_v, s.diplo_at = -1, -1e9
             s.tribe_v = -1
+            s.market_sig = None
             s.over_sent = False
             s.seats_v = -1
             s.send({'t': 'start', **self.info(s)})
@@ -454,6 +457,12 @@ class GameSession:
                 else:
                     V = w.vision
                     s.send({'t': 'fog', 'gw': V.gw, 'gh': V.gh, 'cell': V.cell, 'rle': _rle(V.levels(nid).ravel())})
+        mk, cv = w.market, w.caravans.of(nid)          # 사막 상단: 창고 (정수로)와 내 상단 (바뀌었을 때만)
+        mine = None if cv is None else {'r': cv.r, 'give': round(cv.give), 'pay': [round(float(v)) for v in cv.pay], 'state': cv.state}
+        sig = ([int(v) for v in mk.pool], mine)
+        if sig != s.market_sig:
+            s.market_sig = sig
+            s.send({'t': 'market', 'pool': [float(v) for v in mk.pool], 'mine': mine})
         pv = w.pioneer.version
         if pv != s.tribe_v and 0 <= nid < len(w.nations):     # 부족 (개척으로 바뀐다)과 내 카드
             s.tribe_v = pv
@@ -506,6 +515,7 @@ class GameSession:
             s.msg_seen = self.world.time
             s.diplo_v = -1                          # 외교 상태도 다시
             s.tribe_v = -1
+            s.market_sig = None
             s.over_sent = False
             s.seats_v = -1
             s.quit = False
@@ -574,6 +584,8 @@ class GameSession:
             else:
                 raise ValueError(f'모르는 외교 {act}')
             s.diplo_v = -1
+        elif t == 'caravan':                             # 사막 상단 부르기: 거점 [칸, 세대], 자원 r, 양 a (sim/caravan.py)
+            c.caravan(m.get('b'), int(m.get('r', -1)), float(m.get('a', 0)))
         elif t == 'tribe':                               # 개척 카드: 새 기후 부족으로 바꾸기 (accept) / 지금 부족 지키기
             self.world.pioneer.pick(nid, bool(m.get('accept')))
         elif t == 'dev' and self.dev:                    # 개발 명령 (혼자 하는 판, 또는 --dev 서버)
@@ -586,6 +598,15 @@ class GameSession:
             elif m.get('cmd') == 'raid':                     # 겨울 드래곤 습격을 지금 (겨울이 아니어도, 끝날 때까지)
                 if not self.world.wild.start_raid(free=True):
                     self.world.say('개발: 습격할 드래곤이 없다 (잠든 드래곤, 둥지 둘레 설원에 칠 것이 있어야)', to=nid)
+            elif m.get('cmd') == 'army':                     # 사막 군대를 지금 내 나라에 (3초 뒤, 상단이 오는 가장자리에서)
+                w = self.world
+                ys, xs = w.caravans._spawn_cells()
+                if not len(ys):
+                    w.say('개발: 사막 군대가 올 가장자리가 없다', to=nid)
+                else:
+                    w.armies.list = [a for a in w.armies.list if a.target != nid or a.phase != 'wait']
+                    w.armies.schedule(nid, (int(ys[0]), int(xs[0])))
+                    w.armies.list[-1].due = w.time + 3.0
             elif m.get('cmd') == 'tribe':                    # 개척 카드를 지금: 첫 거점을 그 기후의 새 거점으로 친다
                 w, c = self.world, int(m.get('c', -1))
                 nat, halls = w.nations[nid], w.building_ids(nid, R.HALL, done=True)

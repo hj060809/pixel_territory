@@ -354,6 +354,15 @@ export class Hud {
     const st = this.st, R = st.info.rules, m = this.rules;
     const xi = Math.floor(x), yi = Math.floor(y);
     if (!(xi >= 0 && xi < m.W && yi >= 0 && yi < m.H)) return null;
+    const cu = this.ctl.unitAt(x, y, Math.max(1.5, 8 / zoom));
+    if (cu && cu.own === (R.army_own ?? 253)) {                  // 사막 군대 (sim/desert_army.py)
+      return `사막 군대 (${R.unit_names[cu.kind]}) · 체력 ${Math.round(cu.hp * 100)}% · 돌아가는 사막 상단을 턴 나라에 보복하러 왔다 (그 나라하고만 싸우고, 거점은 치지 않는다)`;
+    }
+    if (cu && cu.own === (R.caravan_own ?? 252)) {             // 사막 상단 (sim/caravan.py)
+      const who = cu.kind >= 9 ? R.unit_names[cu.kind] : `사막 상단 호위병 (${R.unit_names[cu.kind]})`;   // 9 사막 상인, 10 짐 낙타
+      return `${who} · 체력 ${Math.round(cu.hp * 100)}% · 어느 나라에도 속하지 않는다 (명령해야 친다) · 상인·낙타를 쓰러뜨리면 실은 자원의 몫을 빼앗는다`
+        + ` · 돌아가는 상단을 털면 사막 군대가 보복하러 온다`;
+    }
     const an = animalAt(st, x, y, Math.max(1.8, 8 / zoom));
     if (an) {
       const a = R.wildlife[an.kind], into = Object.entries(a.mounts as Record<string, number>)

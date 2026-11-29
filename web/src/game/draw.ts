@@ -47,6 +47,10 @@ export function turn(a: number, b: number, f: number) {
 }
 
 const WAKE = 'rgb(236,244,248)';
+export const DESERT = [214, 158, 84];
+const DESERT_N = { color: DESERT, light: [255, 226, 170] };       // 사막 상단 편의 고리 색 (시인성 강조)
+export const ARMY = [236, 204, 110];                   // 사막 군대 편의 색 (밝은 노란빛: 옷, 무리 배지, 고리)
+const ARMY_N = { color: ARMY, light: [255, 246, 200] };                  // 사막 상단 편의 색 (상인 터번·낙타 깔개·호위병 옷, 무리 배지)
 const SEL = 'rgb(240,250,240)';
 const MOVING_BOAT = new Set([1, 2, 3, 5, 6, 8]);     // move hunt pickup cross return ahead
 
@@ -599,6 +603,8 @@ export class Overlay {
     g.globalAlpha = 1;
   }
   private boatAng = new Map<number, number>();
+  private carAng = new Map<number, number>();           // 사막 상단 상선의 뱃머리 방향
+  private armyAng = new Map<number, number>();          // 사막 군대 배의 뱃머리 방향
   private boatAim = new Map<number, { x: number; y: number; at: number }>();   // 전함이 마지막으로 쏜 곳 (옆으로 돌아 포문을 향한다)
 
   /** 지금 빛 (시각이 1/12시간 움직일 때마다 새로). */
@@ -730,9 +736,33 @@ export class Overlay {
     if (b.qlen > 1) this.text(`+${b.qlen - 1}`, x + img.width + 2 * k, y + 2, 11, 'rgb(255,240,200)');
   }
 
+  /** 지도 가장자리에 가까울수록 흐리게 (0 가장자리 ~ 1 안쪽 4칸): 사막 상단이 지도 밖에서 걸어 들어오고 나가는 것처럼. */
+  private edgeFade(x: number, y: number): number {
+    const d = Math.min(x, y, this.st.info.W - x, this.st.info.H - y);
+    return Math.max(0, Math.min(1, (d - 0.3) / 4));
+  }
+
+  /** 멀리서 본 사막 상단: 모래빛 둥근 배지에 흰 도트 그림 (땅: 수레, 바다: 돛단배). 무리 배지와 같은 모양. */
+  private caravanBadge(x: number, y: number, sea: boolean, col: number[] = DESERT) {
+    const g = this.g, P = 2;                                          // 도트 하나 = 화면 2픽셀
+    const art = sea
+      ? ['...#....', '...##...', '...###..', '########', '.######.']
+      : ['.###....', '.####..#', '########', '.#....#.', '###..###'];
+    const w = 8 * P + 8, h = art.length * P + 5;
+    const x0 = Math.round(x - w / 2), y0 = Math.round(y - h / 2);
+    g.fillStyle = 'rgb(20,18,24)'; roundRect(g, x0 - 1, y0 - 1, w + 2, h + 2, 4); g.fill();
+    g.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`; roundRect(g, x0, y0, w, h, 4); g.fill();
+    const ox = x0 + 4, oy = y0 + Math.round((h - art.length * P) / 2);
+    for (const [col, dx, dy] of [['rgba(0,0,0,0.45)', 1, 1], ['rgb(255,250,235)', 0, 0]] as [string, number, number][]) {   // 그림자 1점, 흰 그림
+      g.fillStyle = col;
+      for (let r = 0; r < art.length; r++) for (let q = 0; q < 8; q++) if (art[r][q] === '#') g.fillRect(ox + q * P + dx, oy + r * P + dy, P, P);
+    }
+  }
+
   /** 나라색 바닥 고리: 발밑 타원 (나라 색 반투명 + 밝은 나라 색 테두리). */
   private groundRing(x: number, y: number, rx: number, ry: number, own: number, a: number) {
-    const g = this.g, n = this.st.info.nations[own];
+    const RR = this.st.info.rules;
+    const g = this.g, n = this.st.info.nations[own] ?? (own === (RR.caravan_own ?? 252) ? DESERT_N : own === (RR.army_own ?? 253) ? ARMY_N : undefined);   // 사막 상단: 모래빛, 사막 군대: 밝은 노란빛
     if (!n || !visOn()) return;                                   // 시인성 강조를 끄면 고리 없음
     const [r, gg, b] = n.color, [lr, lg, lb] = n.light;
     g.beginPath();
@@ -810,7 +840,7 @@ export class Overlay {
     if (z >= UNIT_ZOOM) {                                         // 나라색 바닥 고리 (걷는 병사): 땅 위에 건물·병사보다 먼저
       const ur = Math.max(3.5, K * 5.2);
       for (const u of st.units.values()) {
-        if (u.bits & 2 || u.bits & 4 || u.own >= st.info.nations.length) continue;   // 배에 탄 병사, 나는 용기사는 빼고
+        if (u.bits & 2 || u.bits & 4 || (u.own >= st.info.nations.length && u.own !== (R.caravan_own ?? 252) && u.own !== (R.army_own ?? 253))) continue;   // 배에 탄 병사, 나는 용기사는 빼고 (사막 상단은 모래빛 고리)
         const x = sx(lerp(u.px, u.x, a)), y = sy(lerp(u.py, u.y, a));
         if (vis(x, y)) this.groundRing(x, y, ur, ur * 0.5, u.own, 0.45);
       }
@@ -939,7 +969,47 @@ export class Overlay {
     const airSpots = spots.filter((p) => isHostile(R, p.an.kind) && aloft(p.an.state));
     const tameBars = z >= 1.2 ? drawAnimals(g, stack, L, spots.filter((p) => !airSpots.includes(p)), K, bigK(z), t, W, H, dt, tl, breathing, R, this.mouths, aimOf) : [];
     // 병사: 가까이서는 하나하나, 멀리서는 무리 배지
-    const units = [...st.units.values()].filter((u) => !(u.bits & 2));
+    // 사막 상단 (sim/caravan.py): 가까이서는 바다 구간의 상선 (상인·낙타·호위병은 배에 탔다), 멀리서는 상단마다 아이콘 하나 (수레 / 돛단배)
+    const CO = R.caravan_own ?? 252;
+    for (const c of st.caravans.values()) {
+      const x = lerp(c.px, c.x, a), y = lerp(c.py, c.y, a);              // 상인·낙타의 가운데 (아이콘)
+      const shx = lerp(c.spx, c.sx, a), shy = lerp(c.spy, c.sy, a);      // 상선 자리
+      const mx = c.sx - c.spx, my = c.sy - c.spy;
+      let ang = this.carAng.get(c.id) ?? Math.atan2(st.info.H / 2 - shy, st.info.W / 2 - shx);
+      if (Math.hypot(mx, my) > 0.01) ang = turn(ang, Math.atan2(my, mx), dt * 4);
+      this.carAng.set(c.id, ang);
+      if (!vis(sx(x), sy(y), 60)) continue;
+      g.globalAlpha = this.edgeFade(x, y);                          // 지도 가장자리: 밖에서 오가는 것처럼 흐리게
+      if (z < UNIT_ZOOM) {
+        this.caravanBadge(sx(x), sy(y), !!c.sea);
+        if (c.hp < 0.999 && !this.clean) this.bar(sx(x), sy(y) + 13, 26, c.hp);        // 다친 상단: 아이콘 아래 체력 막대
+      } else if (c.sea) {
+        g.globalAlpha = this.edgeFade(shx, shy);
+        this.groundRing(sx(shx), sy(shy), 4.5 * z, 2.2 * z, CO, 0.34);                   // 시인성 강조: 모래빛 고리
+        const rc = stack.draw(g, 'merchant', CO, L, sx(shx), sy(shy), K, { dir: dirOf(ang), torch: tl(shx, shy), rim: visOn() });
+        if (c.hp < 0.999 && !this.clean) this.bar(rc.x + rc.w / 2, rc.y - 4, Math.max(rc.w, 12), c.hp);   // 상선의 체력 막대 (배에 탄 상인·낙타)
+      }
+      g.globalAlpha = 1;
+    }
+    for (const id of [...this.carAng.keys()]) if (!st.caravans.has(id)) this.carAng.delete(id);
+    const AO = R.army_own ?? 253;                                    // 사막 군대의 배 (바다를 건너는 동안): 노란빛 상선, 멀리서는 돛단배 아이콘
+    for (const s of st.armyShips.values()) {
+      const x = lerp(s.px, s.x, a), y = lerp(s.py, s.y, a);
+      const mx = s.x - s.px, my = s.y - s.py;
+      let ang = this.armyAng.get(s.id) ?? Math.atan2(st.info.H / 2 - y, st.info.W / 2 - x);
+      if (Math.hypot(mx, my) > 0.01) ang = turn(ang, Math.atan2(my, mx), dt * 4);
+      this.armyAng.set(s.id, ang);
+      if (!vis(sx(x), sy(y), 60)) continue;
+      g.globalAlpha = this.edgeFade(x, y);
+      if (z < UNIT_ZOOM) this.caravanBadge(sx(x), sy(y), true, ARMY);
+      else {
+        this.groundRing(sx(x), sy(y), 4.5 * z, 2.2 * z, AO, 0.34);
+        stack.draw(g, 'merchant', AO, L, sx(x), sy(y), K, { dir: dirOf(ang), torch: tl(x, y), rim: visOn() });
+      }
+      g.globalAlpha = 1;
+    }
+    for (const id of [...this.armyAng.keys()]) if (!st.armyShips.has(id)) this.armyAng.delete(id);
+    const units = [...st.units.values()].filter((u) => !(u.bits & 2) && (z >= UNIT_ZOOM || u.own !== CO));   // 멀리서는 상단 아이콘이 대신
     if (z >= UNIT_ZOOM) {
       for (const s of st.shots) {                                 // 치는 병사는 맞는 쪽을 본다
         if (!fresh.includes(s) || s.kind >= 8) continue;          // 8·9 더위·동상: 치는 게 아니다
@@ -977,7 +1047,9 @@ export class Overlay {
         if (Math.hypot(mx, my) > 0.01) ang = turn(ang, Math.atan2(my, mx), dt * 10);
         this.ang.set(u.slot, ang);
         const shake = pang && spun > STOMP_MS * 0.55 && spun < STOMP_MS ? (Math.floor(spun / 40) % 2 ? K : -K) : 0;   // 내리찍을 때 흔들림
-        const rc = stack.draw(g, `u${u.kind}`, u.own, L, x + shake, y, K, { frame, dir: dirOf(ang), torch: tl(lerp(u.px, u.x, a), lerp(u.py, u.y, a)), shadow: !fly, rim: visOn() && u.own < st.info.nations.length });
+        if (u.own === CO) g.globalAlpha = this.edgeFade(lerp(u.px, u.x, a), lerp(u.py, u.y, a));   // 사막 상단: 지도 가장자리에서 흐리게
+        const rc = stack.draw(g, `u${u.kind}`, u.own, L, x + shake, y, K, { frame, dir: dirOf(ang), torch: tl(lerp(u.px, u.x, a), lerp(u.py, u.y, a)), shadow: !fly, rim: visOn() && (u.own < st.info.nations.length || u.own === CO || u.own === (R.army_own ?? 253)) });
+        g.globalAlpha = 1;
         if (u.bits & 8) {                                              // 얼어붙었다 (드래곤 눈보라): 발밑 얼음 고리와 반짝이
           const kp = Math.max(1, Math.round(K)), fx = Math.round(x), fy = Math.round(y);
           g.strokeStyle = 'rgba(200,236,255,0.9)'; g.lineWidth = kp;
@@ -1013,7 +1085,7 @@ export class Overlay {
         const w = Math.max(g.measureText(`${e.n}`).width + 8, 16), h = 15;
         const x0 = e.x - w / 2, y0 = e.y - h / 2;
         g.fillStyle = 'rgb(20,18,24)'; roundRect(g, x0 - 1, y0 - 1, w + 2, h + 2, 4); g.fill();
-        const c = st.info.nations[e.own].color;
+        const c = st.info.nations[e.own]?.color ?? (e.own === (R.army_own ?? 253) ? ARMY : DESERT);   // 사막 상단 편은 모래빛, 사막 군대는 밝은 노란빛
         g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; roundRect(g, x0, y0, w, h, 4); g.fill();
         if (e.sel) { g.strokeStyle = 'rgb(240,255,240)'; g.lineWidth = 1; roundRect(g, x0 - 2.5, y0 - 2.5, w + 5, h + 5, 5); g.stroke(); }
         this.text(`${e.n}`, e.x, e.y + 1, 12, 'white', true, 'center');

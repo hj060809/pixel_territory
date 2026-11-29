@@ -153,6 +153,11 @@ DRIVE_FUND = 1200.0    # 의지 한 번에 채워 주는 식량의 최대 (병�
 BEASTS = [R.LANCER, R.HORSE_ARCHER, R.HORSE_GRENADIER, R.TORTOISE, R.DRAGON_RIDER]   # 길들여 얻는 병력
 
 
+# 사막 상단 (sim/caravan.py): 한 자원이 한도의 low 아래이고 다른 자원이 한도의 high 넘으면 한도의 ask만큼 청한다.
+# 사막 부족은 거점에서 loot_r칸 안으로 땅으로 오는 남의 상단을 loot_chance 확률로 (쉬는 병사 loot_min명 넘으면) loot_n명으로 턴다
+AI_CARAVAN = dict(low=0.15, high=0.4, ask=0.35, loot_chance=0.35, loot_min=6, loot_n=8, loot_r=45.0)
+
+
 class Bot:
     def __init__(self, nid: int, rng: np.random.Generator, difficulty: float = 1.0):
         self.id = nid
@@ -193,6 +198,8 @@ class Bot:
         self.diplo_at = rng.uniform(5, 15)          # 다음 외교 판단 시각
         self.ask_at = rng.uniform(60, 150)          # 다음 동맹 요청 시각
         self.focus = None                           # 동맹이 요청한 공격: (칠 나라, 끝나는 시각)
+        self.trade_at = rng.uniform(20, 40)         # 다음 사막 상단 판단 시각 (sim/caravan.py)
+        self.loot_at = rng.uniform(30, 60)          # 다음 상단 털기 판단 시각 (사막 부족)
 
     def maybe_think(self, w, dt: float) -> None:
         self.wait -= dt
@@ -207,6 +214,12 @@ class Bot:
         u, b = w.units, w.builds
         if nat.offers:
             self._tribe_card(w, nat)
+        if w.time >= self.trade_at:
+            self.trade_at = w.time + self.rng.uniform(15, 25)
+            self._caravan(w, nat)
+        if w.time >= self.loot_at:
+            self.loot_at = w.time + self.rng.uniform(15, 30)
+            self._loot_caravan(w, nat)
         mine = w.unit_ids(self.id)
         idle = mine[u.state[mine] == IDLE]
         halls = w.building_ids(self.id, R.HALL, done=True)
@@ -384,6 +397,55 @@ class Bot:
             self.raid_at = w.time + 25
 
     # ------------------------------------------------------------- 도움
+    def _caravan(self, w, nat) -> None:
+        """사막 상단 부르기 (sim/caravan.py): 한 자원이 한도의 low 아래이고 다른 자원 중 하나라도 한도의 high 넘게 있으면,
+        그 자원을 한도의 ask만큼 (빈자리까지) 첫 거점에서 청한다. 오가는 상단이 있으면 기다린다."""
+        A = AI_CARAVAN
+        if w.caravans.of(self.id) is not None:
+            return
+        halls = w.building_ids(self.id, R.HALL, done=True)
+        if not len(halls):
+            return
+        have = [nat.res[0], nat.res[1], nat.res[2], nat.sulfur]
+        caps = [max(float(c), 1.0) for c in nat.caps]
+        frac = [h / c for h, c in zip(have, caps)]
+        need = [k for k in range(3) if frac[k] < A['low']]          # 유황은 모자라도 살아갈 수 있다 (청하지 않는다)
+        if not need or max(frac[k] for k in range(4) if k not in need) < A['high']:
+            return
+        r = min(need, key=lambda k: frac[k])
+        a = min(caps[r] * A['ask'], caps[r] - have[r])
+        if a >= 10:
+            w.caravans.request(self.id, int(halls[0]), r, a)
+
+    def _loot_caravan(self, w, nat) -> None:
+        """사막 부족 AI: 거점 가까이 땅으로 오는 남의 사막 상단을 가끔 턴다 (오는 길만: 돌아가는 상단을 털면 사막 군대가 온다)."""
+        A = AI_CARAVAN
+        if nat.tribe != tribes.DESERT or self.rng.random() > A['loot_chance']:
+            return
+        u = w.units
+        halls = w.building_ids(self.id, R.HALL, done=True)
+        mine = w.unit_ids(self.id)
+        idle = mine[(u.state[mine] == IDLE) & ~u.aboard[mine] & ~self.k_fly_mask(w, mine)] if len(mine) else mine
+        if not len(halls) or len(idle) < A['loot_min']:
+            return
+        b = w.builds
+        for c in w.caravans.list:
+            if c.own == self.id or c.state != 1 or c.mode != 'walk' or not c.members:
+                continue
+            ms = [i for i, _ in w.caravans._alive(c.members) if not u.aboard[i]]
+            if not ms:
+                continue
+            d = np.hypot(b.x[halls][:, None] - u.x[ms][None], b.y[halls][:, None] - u.y[ms][None]).min()
+            if d <= A['loot_r']:
+                t = ms[0]
+                pick = idle[np.argsort(np.hypot(u.x[idle] - u.x[t], u.y[idle] - u.y[t]))[:A['loot_n']]]
+                w.order_attack(pick, unit=t)
+                return
+
+    @staticmethod
+    def k_fly_mask(w, ids):
+        return w.k_fly[w.units.kind[ids]]
+
     def _tribe_card(self, w, nat) -> None:
         """부족 바꾸기 카드 (sim/tribes.py Pioneer): 새 기후의 거점이 지금 부족 기후의 거점보다 많아지면 바꾼다. 그때까지는 들고 기다린다."""
         n = w.pioneer.halls(self.id)
@@ -547,7 +609,7 @@ class Bot:
     def _threat(self, w, halls_only: bool = False):
         u, b = w.units, w.builds
         own = w.building_ids(self.id, R.HALL) if halls_only else w.building_ids(self.id)
-        foes = np.flatnonzero(u.alive[:u.n] & (w.diplo.friend[self.id, u.own[:u.n]] == 0))
+        foes = np.flatnonzero(u.alive[:u.n] & (w.diplo.friend[self.id, u.own[:u.n]] == 0) & (u.own[:u.n] != R.CARAVAN_OWN))   # 사막 상단은 위협이 아니다
         if len(own) == 0 or len(foes) == 0:
             return None
         d = np.hypot(u.x[foes][:, None] - b.x[own][None], u.y[foes][:, None] - b.y[own][None])

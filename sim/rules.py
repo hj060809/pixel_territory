@@ -17,9 +17,11 @@ FOOD, WOOD, STONE = range(3)
 RES_NAMES = ('식량', '목재', '석재')
 
 # --- 유닛
-INFANTRY, ARCHER, LANCER, HORSE_ARCHER, DRAGON_RIDER, WILD_DRAGON, TORTOISE, GRENADIER, HORSE_GRENADIER = range(9)
-UNIT_NAMES = ('보병', '궁수', '창기병', '기마궁수', '용기사', '드래곤', '바위거북', '척탄병', '척탄기마병')
+INFANTRY, ARCHER, LANCER, HORSE_ARCHER, DRAGON_RIDER, WILD_DRAGON, TORTOISE, GRENADIER, HORSE_GRENADIER, TRADER, CAMEL = range(11)
+UNIT_NAMES = ('보병', '궁수', '창기병', '기마궁수', '용기사', '드래곤', '바위거북', '척탄병', '척탄기마병', '사막 상인', '짐 낙타')
 NEUTRAL = 250             # 야생 (어느 나라도 아님): 야생 드래곤의 나라 번호. 병사들이 저절로 덤비지 않는다
+CARAVAN_OWN = NEUTRAL + 2  # 사막 상단 편 (상인·낙타·호위병, sim/caravan.py): 저절로 덤비지도, 저절로 맞지도 않는다 (명령해야 친다)
+ARMY_OWN = NEUTRAL + 3     # 사막 군대 편 (sim/desert_army.py): 보복하는 나라하고만 서로 적이다 (외교 friend로, 나머지와는 중립)
 TRAINABLE = (INFANTRY, ARCHER, GRENADIER)   # 거점에서 훈련하는 병종. 기병은 야생말을 길들여야만 생긴다
 #   체력, 공격, 사거리, 공격 간격(초), 속도(칸/초, 평지), 시야, 비용(식량, 목재, 석재), 훈련 시간,
 #   terrain: 지형을 타는 정도 (걷는 속도 = 속도 × (지형 속도 배율)^terrain. 1 = 일반 병사와 같은 비율로 느려진다)
@@ -50,6 +52,11 @@ UNIT_STATS = {
     # 척탄기마병: 척탄병 + 말 (야생말을 길들이거나 목장에서 꺼내 탄다). 단지는 척탄병과 같다, 빠르고 먹이를 더 먹는다
     HORSE_GRENADIER: dict(hp=30.0, dmg=10.0, range=9.0 * 1.2, cd=3.0, speed=8.1, sight=15.0, cost=(0, 0, 0), time=0.0,
                           terrain=1.0, charge=1.0, upkeep=1.5, ranged=True, fly=False, splash=0.0, pot=True),
+    # 사막 상단의 상인과 짐 낙타 (sim/caravan.py가 길을 따라 옮긴다, 싸우지 않는다). 쓰러뜨리면 실은 짐의 몫을 빼앗는다
+    TRADER:       dict(hp=60.0, dmg=0.0, range=1.0, cd=9.0, speed=3.5, sight=10.0, cost=(0, 0, 0), time=0.0,
+                       terrain=1.0, charge=1.0, upkeep=0.0, ranged=False, fly=False, splash=0.0),
+    CAMEL:        dict(hp=90.0, dmg=0.0, range=1.0, cd=9.0, speed=3.5, sight=10.0, cost=(0, 0, 0), time=0.0,
+                       terrain=1.0, charge=1.0, upkeep=0.0, ranged=False, fly=False, splash=0.0),
 }
 # 유황 단지 (sim/grenade.py): fly초 날아가 맞는다 (목표가 hit_r칸 안에 있으면 직격), 건물엔 ×vs_build.
 #   맞은 자리에 burn초 동안 불 (반지름 burn_r칸, 초마다 burn_dps를 땅의 적에게). 설원 지역에 떨어지면 직격·불 모두 ×snow
@@ -203,6 +210,23 @@ def josa(word: str, a: str, b: str) -> str:
 TOWER_RANGE, TOWER_DMG, TOWER_CD = 22.0, 6.0, 1.4
 # 전장의 안개 (sim/vision.py, 판 설정): cell칸 격자를 sec초마다. 다 지은 건물은 반지름 + build칸 (짓는 중이면 반지름 + site칸만 '가 본 곳'), 망루·화염탑은 tower칸,
 # 전함 warship칸 (사거리보다 조금 멀리), 나룻배 ferry칸. 병사는 병종의 시야 (UNIT_STATS sight).
+# 사막 상단 (sim/caravan_market.py, docs/CARAVAN_PLAN.md): 창고가 목표보다 적으면 1초에 목표의 refill만큼 채운다 (빈 창고가 2분에 꽉 찬다),
+#   한 번에 창고의 max_frac까지만 판다, 귀중도는 vmax까지, 상단은 청한 뒤 delay초 사이에 나타난다 (sim/caravan.py),
+#   speed칸/초로 걷고, 거점에서 trade_t초 교환한다. 출발 자리: 지도 가장자리에서 가장 가까운 땅에서 edge_band칸 안의 띠
+#   호위 (3단계): 짐 per마다 한 명 (min~max), 판이 흐른 시간 (초)에 따라 병종이 세진다 (tiers: 그 시간부터 고르는 병종, tortoise초부터 바위거북 하나 더).
+#   공격받으면 (상단은 계속 가고) 호위병이 친 나라의 병사를 행렬 둘레 fight_r칸 안에서 상대한다, calm초 동안 공격이 없으면 제자리로.
+#   상인·낙타 간격 gap칸 (길을 따라 뒤로). 하나라도 쓰러지면 상단은 돌아간다 (쓰러진 것의 짐 몫은 쓰러뜨린 나라에게)
+#   바다 구간은 상선으로 sea_speed칸/초 (항구 없이 해안에서 바로 탄다). 길은 걷기·배를 함께 따진 가장 빠른 길 (sim/kernels/route.py):
+#   배에 타거나 내릴 때마다 hop초를 더 친다. 타기: 한 줄 (queue칸 간격)로 서서 하나씩, board_t초가 지나면 남은 것도.
+#   내리기: unload_gap초마다 하나씩
+CARAVAN = dict(refill=1 / 120, max_frac=0.8, vmax=8.0, delay=(5.0, 10.0), speed=3.5, sea_speed=5.0, trade_t=2.0,
+               hop=4.0, queue=1.4, board_t=15.0, unload_gap=0.35, desert_min=300, desert_frac=0.15,
+               escort=dict(per=60.0, min=2, max=8, tiers=((0.0, (0, 1)), (600.0, (0, 1, 2, 3, 7, 8))), tortoise=1200.0,
+                           fight_r=14.0, calm=4.0), gap=(7.5, 15.0))
+# 사막 군대 (sim/desert_army.py): 돌아가는 상단을 털면 delay초 사이 뒤 size명이 쳐들어온다 (병종은 상단 호위병과 같은 판 시간 기준).
+#   그 나라에 goal만큼 피해를 주거나, 처음 수의 retreat 아래로 줄면 물러간다. 군대 한가운데에서 reach칸 안에 칠 것이 없어도 물러간다.
+#   상단과 같은 길로 (걷기·배) 와서 거점 land칸 앞에서 내린다. 물러갈 때 내린 자리로 gather초까지 모였다가 온 길로 돌아간다
+DESERT_ARMY = dict(delay=(40.0, 90.0), size=10, goal=600.0, retreat=0.4, reach=90.0, land=25.0, gather=12.0)
 FOG = dict(cell=4, sec=0.25, site=2.0, build=10.0, tower=TOWER_RANGE + 2.0, warship=WARSHIP_RANGE + 2.0, ferry=10.0)
 
 # 1초에 나는 자원 (자원지 풍부함 1 기준). 거점도 조금씩 낸다 (아무것도 없어도 다시 일어설 수 있게)

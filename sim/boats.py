@@ -745,6 +745,10 @@ class Fleet:
         """포탄이 떨어졌다: 배 ('s')는 그대로 맞고, 땅이면 노린 병사·건물과 둘레의 적 병사 (덜)가 맞는다."""
         w, u, b, S = self.w, self.w.units, self.w.builds, R.SHORE
         if kind == 's':
+            if getattr(i, 'kind', '') == 'merchant':          # 사막 상단의 상선 (sim/caravan.py): 배에 탄 것이 다친다
+                if i.alive:
+                    w.caravans.hit_ship(i.c, R.WARSHIP_DMG, own)
+                return
             if i.alive:
                 d = R.WARSHIP_DMG * w.diplo.hurt[i.own]
                 i.hp -= d

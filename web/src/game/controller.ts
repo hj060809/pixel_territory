@@ -47,6 +47,7 @@ export class Controller {
   onPickElse: (() => void) | null = null;                   // 다른 나라의 거점이 아닌 곳을 눌렀다 (외교 말풍선을 닫는다)
   /** 살펴보는 다른 나라의 건물 (거점 말고): 건물 말풍선 (buildInfo.ts). */
   inspect: [number, number] | null = null;
+  caravanPick: number | null = null;                         // 살펴보는 사막 상단 (번호): 실어 나르는 것 말풍선 (game/buildInfo.ts)
   rules_kinds() { return this.R().kinds; }
   /** 내 동맹인가 (외교 상태). */
   isAlly(nid: number) { return !!this.st.diplo && String(nid) in this.st.diplo.allies; }
@@ -126,6 +127,23 @@ export class Controller {
   /** px: 고르는 반경 (화면 픽셀, 터치는 손가락 크기만큼 넓게). */
   selectPoint(x: number, y: number, zoom: number, add: boolean, px = 8) {
     this.inspect = null;                                       // 말풍선은 누를 때마다 새로 (땅·다른 것을 누르면 꺼진다)
+    this.caravanPick = null;
+    {                                                          // 사막 상단: 멀리서는 아이콘, 가까이서는 상단 유닛 (상인·낙타·호위병)을 누르면 실어 나르는 것
+      const CO = this.R().caravan_own ?? 252;
+      const cu = zoom >= UNIT_ZOOM ? this.unitAt(x, y, Math.max(1.5, px / zoom), CO) : null;
+      let best: number | null = null, bd = zoom >= UNIT_ZOOM ? 30 : 16 / zoom;
+      const px0 = cu ? cu.x : x, py0 = cu ? cu.y : y;
+      if (cu || zoom < UNIT_ZOOM) {
+        for (const c of this.st.caravans.values()) { const d = Math.hypot(c.x - px0, c.y - py0); if (d < bd) { bd = d; best = c.id; } }
+      } else {                                                 // 가까이서: 바다를 건너는 상선 (유닛은 배에 탔다)을 눌렀다
+        let sd = Math.max(4.0, (px + 6) / zoom);
+        for (const c of this.st.caravans.values()) {
+          const d = Math.hypot(c.sx - x, c.sy - 2 - y);          // 상선 자리
+          if (c.sea && d < sd) { sd = d; best = c.id; }
+        }
+      }
+      if (best !== null) { this.caravanPick = best; this.selB = null; if (!add) { this.sel.clear(); this.selShips.clear(); } return; }
+    }
     const fb0 = this.buildingAt(x, y);
     if (!(fb0 && fb0.own !== this.me && fb0.kind === this.R().kinds.HALL)) this.onPickElse?.();
     const u = this.unitAt(x, y, Math.max(1.5, px / zoom), this.me);
@@ -173,8 +191,9 @@ export class Controller {
     const r = Math.max(2.0, px / zoom);
     if (this.selShips.size) {
       const foe = this.boatAt(x, y, Math.max(3.0, r * 1.25));
+      const cship = [...this.st.caravans.values()].some((c) => c.sea && Math.hypot(c.sx - x, c.sy - 2 - y) < Math.max(4.0, r * 1.25));   // 사막 상단의 상선
       const lu = this.unitAt(x, y, Math.max(2.0, r)), lb = this.buildingAt(x, y);   // 땅의 적 병사·건물: 전함이 포격하러 간다
-      if (foe && foe.own !== this.me) this.ping(x, y, PING.attack);
+      if ((foe && foe.own !== this.me) || cship) this.ping(x, y, PING.attack);
       else if ((lu && lu.own !== this.me && !(lu.bits & 4)) || (lb && lb.own !== this.me)) this.ping(x, y, PING.attack);
       else if (this.rules.at(Math.floor(y), Math.floor(x)) & 16) this.ping(x, y, PING.ship);
       else if ([...this.selShips].some((id) => this.st.boats.get(id)?.kind === 0)) this.ping(x, y, PING.move);   // 나룻배: 해안에 내려 줌
@@ -313,6 +332,8 @@ export class Controller {
   }
 
   stop() { this.net.send({ t: 'stop', units: this.refs() }); }
+  /** 사막 상단을 부른다: 거점 b에서 자원 r을 a만큼 (sim/caravan.py). */
+  caravan(b: [number, number], r: number, a: number) { this.net.send({ t: 'caravan', b, r, a }); }
 
   // ------------------------------------------------------------- 진형 (web/src/game/formation.ts, 서버 sim/world.py order_formation)
   /** 모바일 진형 그리기 켜고 끄기. */

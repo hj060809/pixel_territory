@@ -12,6 +12,9 @@ export interface ShotRec { x0: number; y0: number; x1: number; y1: number; kind:
 /** 목장 (sim/pasture.py Pen): b 헛간 건물 번호, kind 동물 (rules.WILDLIFE 번호), cx·cy 가운데, radii 울타리 방향마다 반지름,
  *  done 다 지었나, spots 든 동물 자리 (가운데에서, 칸). 바뀔 때만 모두 온다. */
 export interface PenRec { b: number; gen: number; own: number; kind: number; cx: number; cy: number; done: boolean; radii: number[]; spots: [number, number][] }
+/** 사막 상단 (sim/caravan.py): state 1 오는 중 2 교환 3 돌아가는 중, r 짐 자원, load 1 짐 2 값 0 빈 짐. */
+export interface CaravanRec { id: number; own: number; x: number; y: number; state: number; r: number; load: number; sea: number;
+  cargo: number[]; mem: number; esc: number; hp: number; sx: number; sy: number }   // x, y: 상인·낙타의 가운데 (아이콘), sx, sy: 상선 자리   // hp: 상인·낙타 체력 합 비율 (상선의 체력 막대)   // cargo: 실은 자원 4 (식량·목재·석재·유황), mem: 남은 상인·낙타, esc: 호위병
 export interface NationRec { res: number[]; rate: number[]; sulfur: number; sulfurRate: number; caps: number[]; nUnits: number; nBuildings: number; alive: boolean; starving: boolean }
 
 export interface StateMsg {
@@ -19,6 +22,8 @@ export interface StateMsg {
   units: UnitRec[]; unitsGone: number[]; builds: BuildRec[]; buildsGone: number[];
   pens: PenRec[] | null;
   boats: BoatRec[]; shots: ShotRec[]; animals: AnimalRec[]; animalsGone: number[]; nations: NationRec[] | null;
+  caravans: CaravanRec[];
+  armyShips: { id: number; x: number; y: number }[];   // 바다를 건너는 사막 군대의 배
 }
 
 export const BOAT_STATES = ['idle', 'move', 'hunt', 'pickup', 'wait', 'cross', 'return', 'load', 'ahead', 'anchor'];
@@ -82,5 +87,14 @@ export function decodeState(buf: ArrayBuffer): StateMsg {
       pens.push({ b, gen, own, kind, cx, cy, done, radii, spots });
     }
   }
-  return { tick, time, hour, year, flags, speed, simMs, units, unitsGone, builds, buildsGone, boats, shots, animals, animalsGone, nations, pens };
+  const caravans: CaravanRec[] = [];
+  if (o < v.byteLength) {                             // 사막 상단 (나타난 것만)
+    for (let n = u16(); n > 0; n--) caravans.push({ id: u32(), own: u8(), x: u16() / POS, y: u16() / POS, state: u8(), r: u8(), load: u8(), sea: u8(),
+      cargo: [u16(), u16(), u16(), u16()], mem: u8(), esc: u8(), hp: u8() / 255, sx: u16() / POS, sy: u16() / POS });
+  }
+  const armyShips: { id: number; x: number; y: number }[] = [];
+  if (o < v.byteLength) {                             // 사막 군대의 배
+    for (let n = u16(); n > 0; n--) armyShips.push({ id: u16(), x: u16() / POS, y: u16() / POS });
+  }
+  return { tick, time, hour, year, flags, speed, simMs, units, unitsGone, builds, buildsGone, boats, shots, animals, animalsGone, nations, pens, caravans, armyShips };
 }

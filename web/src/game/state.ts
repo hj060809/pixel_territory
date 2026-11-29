@@ -4,7 +4,7 @@
 // 순간 이동(배에서 내림, 새로 생김)은 섞지 않는다.
 
 import type { FenceShape } from './fence.ts';
-import type { AnimalRec, BoatRec, BuildRec, NationRec, PenRec, ShotRec, StateMsg, UnitRec } from './protocol.ts';
+import type { AnimalRec, BoatRec, BuildRec, CaravanRec, NationRec, PenRec, ShotRec, StateMsg, UnitRec } from './protocol.ts';
 import type { DiploState } from './diplomacy.ts';
 
 export interface Unit extends UnitRec { px: number; py: number }
@@ -34,6 +34,9 @@ export class GameState {
   units = new Map<number, Unit>();
   builds = new Map<number, BuildRec>();
   boats = new Map<number, Boat>();
+  caravans = new Map<number, CaravanRec & { px: number; py: number; spx: number; spy: number }>();
+  armyShips = new Map<number, { id: number; x: number; y: number; px: number; py: number }>();   // 바다를 건너는 사막 군대의 배   // spx·spy: 상선 자리 보간   // 사막 상단 (sim/caravan.py)
+  market: { pool: number[]; mine: { r: number; give: number; pay: number[]; state: number } | null } | null = null;   // 상단 창고와 내 상단 ('market' 메시지)
   pens = new Map<number, PenRec>();       // 목장 (헛간 건물 번호 → 목장, sim/pasture.py)
   fences: (FenceShape & { b: number })[] = [];   // 목장 울타리 모양 (pens에서)
   animals = new Map<number, Animal>();     // 야생 동물 (번호 → 동물)
@@ -55,8 +58,8 @@ export class GameState {
   private segSpan = 50;         // 지금 보간 구간의 길이 (다음 상태가 올 때쯤까지)
   over: string | null = null;
   diplo: DiploState | null = null;   // 외교 (서버가 바뀔 때마다 보낸다)
-  tribe: { offers: number[]; dropped: number[] } = { offers: [], dropped: [] };
-  fog: { gw: number; gh: number; cell: number; lv: Uint8Array; v: number; off?: boolean } | null = null;   // off: 걷히는 중 (판 끝·관전)   // 안개 격자 (0 안 가 봄, 1 가 봄, 2 보임), 받을 때마다 v+1   // 개척 카드 (기다리는 기후), 버린 기후 (sim/tribes.py Pioneer)
+  tribe: { offers: number[]; dropped: number[] } = { offers: [], dropped: [] };   // 개척 카드 (기다리는 기후), 버린 기후 (sim/tribes.py Pioneer)
+  fog: { gw: number; gh: number; cell: number; lv: Uint8Array; v: number; off?: boolean } | null = null;   // 안개 격자 (0 안 가 봄, 1 가 봄, 2 보임), 받을 때마다 v+1, off: 걷히는 중 (판 끝·관전)
   seats: { away: number[]; gone: number[] } = { away: [], gone: [] };   // 사람 나라의 접속 상태 (끊겨 기다리는 중, 떠남)
 
   constructor(info: StartInfo) {
@@ -72,6 +75,25 @@ export class GameState {
     for (const u of this.units.values()) { u.px += (u.x - u.px) * a; u.py += (u.y - u.py) * a; }
     for (const b of this.boats.values()) { b.px += (b.x - b.px) * a; b.py += (b.y - b.py) * a; }
     for (const b of this.animals.values()) { b.px += (b.x - b.px) * a; b.py += (b.y - b.py) * a; }
+    for (const c of this.caravans.values()) { c.px += (c.x - c.px) * a; c.py += (c.y - c.py) * a; c.spx += (c.sx - c.spx) * a; c.spy += (c.sy - c.spy) * a; }
+    const cseen = new Set<number>();
+    for (const r of m.caravans ?? []) {
+      cseen.add(r.id);
+      const old = this.caravans.get(r.id);
+      const keep = old && Math.hypot(old.px - r.x, old.py - r.y) < SNAP;
+      const skeep = old && Math.hypot(old.spx - r.sx, old.spy - r.sy) < SNAP;
+      this.caravans.set(r.id, { ...r, px: keep ? old!.px : r.x, py: keep ? old!.py : r.y, spx: skeep ? old!.spx : r.sx, spy: skeep ? old!.spy : r.sy });
+    }
+    for (const id of [...this.caravans.keys()]) if (!cseen.has(id)) this.caravans.delete(id);
+    for (const s of this.armyShips.values()) { s.px += (s.x - s.px) * a; s.py += (s.y - s.py) * a; }
+    const aseen = new Set<number>();
+    for (const r of m.armyShips ?? []) {
+      aseen.add(r.id);
+      const old = this.armyShips.get(r.id);
+      const keep = old && Math.hypot(old.px - r.x, old.py - r.y) < SNAP;
+      this.armyShips.set(r.id, { ...r, px: keep ? old!.px : r.x, py: keep ? old!.py : r.y });
+    }
+    for (const id of [...this.armyShips.keys()]) if (!aseen.has(id)) this.armyShips.delete(id);
     for (const r of m.units) {
       const old = this.units.get(r.slot);
       const keep = old && old.gen === r.gen && Math.hypot(old.px - r.x, old.py - r.y) < SNAP;

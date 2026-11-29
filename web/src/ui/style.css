@@ -137,6 +137,43 @@ canvas#overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; display
 .build-bubble .bstat b { color: rgb(150, 222, 110); }
 .build-bubble .bstat span { color: var(--dim); }
 .build-bubble .bnote { margin-top: 6px; font-size: 12px; color: var(--dim); }
+/* 사막 상단 부르기 (game/buildInfo.ts caravanHtml) */
+.build-bubble .trade .trow { display: flex; gap: 3px; align-items: center; margin-top: 4px; }
+.build-bubble .trade .trow .dbtn { padding: 2px 5px; font-size: 12px; }
+.build-bubble .trade .tres { flex: 1; display: flex; justify-content: center; }
+.build-bubble .trade .tslide { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.build-bubble .trade .tamt { min-width: 30px; text-align: right; color: rgb(246, 240, 222); font-variant-numeric: tabular-nums; }
+/* 슬라이드 바: 길이 = 자원 한도, 민 곳까지 노랗게 (--val), 최대 요청 가능량 (한도 − 가진 양)은 세로 선 (--room) */
+.build-bubble .trade .trange { flex: 1; height: 8px; margin: 0; appearance: none; -webkit-appearance: none; cursor: pointer; border: 1px solid rgba(0, 0, 0, 0.6);
+  background:
+    linear-gradient(to right, transparent calc(var(--room) - 1px), rgb(246, 240, 222) calc(var(--room) - 1px), rgb(246, 240, 222) calc(var(--room) + 1px), transparent calc(var(--room) + 1px)),
+    linear-gradient(to right, rgb(236, 190, 80) 0, rgb(236, 190, 80) var(--val), rgba(255, 255, 255, 0.1) var(--val)); }
+.build-bubble .trade .trange::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 16px; background: rgb(255, 226, 150); border: 1px solid rgb(60, 44, 20); }
+.build-bubble .trade .trange::-moz-range-thumb { width: 10px; height: 16px; background: rgb(255, 226, 150); border: 1px solid rgb(60, 44, 20); border-radius: 0; }
+body.touch .build-bubble .trade .trange::-webkit-slider-thumb { width: 16px; height: 22px; }
+.build-bubble .trade .tpreview { margin-top: 6px; }
+/* 교환 한 줄: 줄 자원 칩들 ⇄ 받을 자원 칩 */
+.build-bubble .trade .tswap { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; margin-top: 6px; padding: 6px 6px;
+  background: rgba(0, 0, 0, 0.28); border: 1px solid rgb(70, 66, 56); }
+.build-bubble .trade .tswap.empty { opacity: 0.5; }
+.build-bubble .trade .tside { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+.build-bubble .trade .tchip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; font-size: 13px; font-variant-numeric: tabular-nums;
+  background: rgb(36, 38, 46); border: 1px solid rgb(84, 80, 70); }
+.build-bubble .trade .tchip.pay b { color: rgb(255, 140, 115); }
+.build-bubble .trade .tchip.get { background: rgb(34, 48, 32); border-color: rgb(110, 160, 90); }
+.build-bubble .trade .tchip.get b { color: rgb(160, 230, 120); }
+.build-bubble .trade .tarrow { font-size: 20px; line-height: 1; color: rgb(255, 214, 120); text-shadow: 0 1px 0 #000; }
+.build-bubble .trade .tless { margin-top: 3px; font-size: 11px; color: var(--dim); text-align: center; }
+.build-bubble .trade .tline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; margin-top: 3px; }
+.build-bubble .trade .tlabel { color: var(--dim); width: 58px; white-space: nowrap; }
+.build-bubble .trade .tp.got { color: rgb(150, 222, 110); font-weight: bold; }
+.build-bubble .trade .tless { color: var(--dim); font-size: 11px; }
+.build-bubble .trade .tgo { width: 100%; margin-top: 5px; background: rgb(120, 92, 44); border-color: rgb(255, 214, 120); }
+.build-bubble .trade .tgo:disabled { opacity: 0.45; cursor: default; }
+.build-bubble .trade .tpools { margin-top: 5px; font-size: 11px; color: var(--dim); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.build-bubble .trade .tpool { display: inline-flex; gap: 2px; align-items: center; }
+.build-bubble .trade .bstat span { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.build-bubble .trade .tp { display: inline-flex; gap: 2px; align-items: center; font-style: normal; color: var(--ink); }
 .diplo-bubble .dres { margin-bottom: 5px; padding: 6px; border: 1px solid rgb(70, 66, 56); background: rgba(255, 255, 255, 0.03); }
 .diplo-bubble .dkinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .diplo-bubble .dkinds .dbtn { width: 100%; padding: 3px 0; }

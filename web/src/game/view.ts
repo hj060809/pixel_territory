@@ -11,7 +11,7 @@ import { TerrainScene } from '../terrain/scene.ts';
 import { Loading } from '../ui/loading.ts';
 import { ActionBar, TRAIN_KEYS } from './actionBar.ts';
 import { Controller, UNIT_ZOOM } from './controller.ts';
-import { Overlay } from './draw.ts';
+import { ARMY, DESERT, Overlay } from './draw.ts';
 import { Hud } from './hud.ts';
 import { Connection, type Handlers, type JoinOptions } from './net.ts';
 import { SpriteBank } from './sprites.ts';
@@ -222,7 +222,10 @@ export class GameView {
         rules ??= await TerrainRules.load(`/api/maps/${key}/rules.bin`, info.rules);
         if (this.disposed) return;
         ctl = new Controller(st, net, rules);
-        const bank = new SpriteBank(info.nations.map((n) => n.color));
+        const colors = info.nations.map((n) => n.color);
+        colors[info.rules.caravan_own ?? 252] = DESERT;                // 사막 상단 편 (상인·낙타·호위병)
+        colors[info.rules.army_own ?? 253] = ARMY;                     // 사막 군대 (보복)
+        const bank = new SpriteBank(colors);
         draw = new Overlay(g, bank, st, ctl, scene);
         if (!this.diplo) this.diplo = new DiploUi(st, ctl, net);
         else this.diplo.reset(st, ctl);
@@ -258,6 +261,7 @@ export class GameView {
       over(result) { if (st) st.over = result; hudWait = 1; },
       diplo: (m) => { if (st) { st.diplo = m; this.diplo?.render(); } },
       other: (m) => {
+        if (m.t === 'market' && st) { st.market = { pool: m.pool, mine: m.mine ?? null }; return; }   // 사막 상단 창고와 내 상단
         if (m.t === 'fog' && st) {                             // 전장의 안개 격자 (길이로 줄인 것): 끄면 (관전·판 끝) 모두 보인다
           if (m.off) {                                         // 걷는다: 모두 보이는 쪽으로 천천히 사그라든 뒤 없앤다 (draw.ts drawFog)
             if (st.fog) st.fog = { ...st.fog, lv: new Uint8Array(st.fog.gw * st.fog.gh).fill(2), v: st.fog.v + 1, off: true };

@@ -9,6 +9,17 @@ export interface Patch { version: string; date: string; image?: string; focus?: 
 
 export const PATCHES: Patch[] = [
   {
+    version: '0.8', date: '2026-11-29', image: '/patch/0.8.webp', focus: 0.55, accent: [235, 185, 100],
+    title: 'DESERT CARAVANS', sub: 'Trade the sands, raid the road', tags: ['CARAVAN', 'TRADE', 'RAID', 'DESERT ARMY'],
+    items: [
+      '사막 상단: 거점을 누르고 [무역 요청]에서 받을 자원과 양을 정하면, 사막의 상단이 거래를 하러 옵니다. (식량·목재·석재·유황)',
+      '자원 교환비: 귀한 자원일수록 비쌉니다. 상단은 하나의 자원 창고를 갖고 모든 나라와 거래합니다.',
+      '약탈: 상인·낙타를 쓰러뜨리면 실은 자원을 빼앗습니다. 호위병이 맞서고, 전함은 상선을 침몰시킬 수 있습니다.',
+      '사막 군대: 돌아가는 상단을 털면 40~90초 뒤 보복하러 옵니다. (턴 나라하고만 싸우고, 거점은 치지 않음)',
+      'AI: 자원이 모자라면 상단을 부르고, 사막 부족은 거점 가까이 오는 남의 상단을 털기도 합니다.',
+    ],
+  },
+  {
     version: '0.7', date: '2026-11-28', image: '/patch/0.7.webp', focus: 0.52, accent: [255, 150, 70],
     title: 'SULFUR & SHADOWS', sub: 'Fire in the fog of war', tags: ['GRENADIER', 'FOG OF WAR', 'PIONEER', 'WARSHIP'],
     items: [

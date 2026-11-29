@@ -30,7 +30,7 @@ class FireTowers:
             if b.cd[t] > 0:
                 continue
             o = b.own[t]
-            foes = ids[(w.diplo.friend[o, u.own[ids]] == 0) & (u.own[ids] != R.NEUTRAL)] if len(ids) else ids   # 동맹은 빼고
+            foes = ids[(w.diplo.friend[o, u.own[ids]] == 0) & (u.own[ids] != R.NEUTRAL) & (u.own[ids] != R.CARAVAN_OWN)] if len(ids) else ids   # 동맹, 사막 상단은 빼고
             d = np.hypot(u.x[foes] - b.x[t], u.y[foes] - b.y[t]) if len(foes) else np.zeros(0)
             if not len(foes) or d.min() > F['range']:
                 boat = w.fleet.foe_boat_near(o, float(b.x[t]), float(b.y[t]), F['range'])   # 병사가 없으면 사거리 안의 적 배

@@ -46,7 +46,8 @@ def run(report, seconds=240, size=384):
         total += len(blob)
         _client_apply(units, builds, decode(blob))
     u, b = w.units, w.builds
-    alive_u = set(np.flatnonzero(u.alive[:u.n] & (u.own[:u.n] < R.NEUTRAL)).tolist())   # 야생 드래곤은 동물 칸으로 간다
+    own = u.own[:u.n]
+    alive_u = set(np.flatnonzero(u.alive[:u.n] & ((own < R.NEUTRAL) | (own == R.CARAVAN_OWN) | (own == R.ARMY_OWN))).tolist())   # 야생 드래곤은 동물 칸으로, 사막 상단·군대는 병사로
     alive_b = set(np.flatnonzero(b.alive[:b.n]).tolist())
     same_sets = set(units) == alive_u and set(builds) == alive_b
     pos_ok = all(abs(units[i]['x'] / POS - u.x[i]) <= 0.5 / POS + 1e-6 and int(units[i]['gen']) == int(u.gen[i])

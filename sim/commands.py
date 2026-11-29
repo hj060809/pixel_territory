@@ -59,6 +59,8 @@ class PlayerCommands:
             shown = 'ship' if not (w.map.land[int(y), int(x)] if 0 <= int(y) < w.map.H and 0 <= int(x) < w.map.W else False) else 'move'
         if ships:
             foe = w.fleet.boat_at(y, x, max(3.0, r * 1.25))
+            if foe is None or not foe.alive:                   # 바다를 건너는 사막 상단의 상선도 노릴 수 있다 (sim/caravan.py)
+                foe = w.caravans.ship_at(y, x, max(4.0, r * 1.25)) or foe
             fu = w.unit_at(y, x, max(2.0, r))
             fb = w.building_at(y, x)
             if foe is not None and w.diplo.foe(self.nid, foe.own):
@@ -206,6 +208,13 @@ class PlayerCommands:
         if not ids:
             return False
         return self.w.order_formation(np.array(ids, np.int64), gx, gy, attack=attack)
+
+    def caravan(self, building_ref, r, a) -> bool:
+        """사막 상단을 부른다: 내 다 지은 거점에서 자원 r (0 식량, 1 목재, 2 석재, 3 유황)을 a만큼 (sim/caravan.py)."""
+        b = self.building(building_ref)
+        if b < 0:
+            return False
+        return self.w.caravans.request(self.nid, b, int(r), float(a))
 
     def stop(self, unit_refs) -> None:
         sel = self.units(unit_refs)

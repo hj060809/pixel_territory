@@ -37,6 +37,7 @@ def rules_info() -> dict:
         'unit_fly': [R.UNIT_STATS[k]['fly'] for k in range(len(R.UNIT_STATS))],
         'unit_ranged': [R.UNIT_STATS[k]['ranged'] for k in range(len(R.UNIT_STATS))],
         'unit_sulfur': [R.UNIT_STATS[k].get('sulfur', 0) for k in range(len(R.UNIT_STATS))],   # 유황 척탄병
+        'caravan': {k: R.CARAVAN[k] for k in ('max_frac', 'vmax', 'refill')}, 'caravan_own': R.CARAVAN_OWN, 'army_own': R.ARMY_OWN,
         'grenade': dict(R.GRENADE),   # 진형: 원거리는 뒷줄 (web/src/game/formation.ts)
         'formation': dict(R.FORMATION),
         'stomp_r': R.STOMP['r'], 'taunt_r': R.TAUNT['r'],

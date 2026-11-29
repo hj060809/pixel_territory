@@ -64,6 +64,10 @@ class StateEncoder:
     SHOT_DT = np.dtype([('x0', '<u2'), ('y0', '<u2'), ('x1', '<u2'), ('y1', '<u2'), ('kind', 'u1')])
     ANIMAL_DT = np.dtype([('id', '<u4'), ('kind', 'u1'), ('x', '<u2'), ('y', '<u2'), ('state', 'u1'), ('prog', 'u1'),
                           ('dir', 'i1'), ('hp', 'u1'), ('sub', 'u1')])
+    CARAVAN_DT = np.dtype([('id', '<u4'), ('own', 'u1'), ('x', '<u2'), ('y', '<u2'), ('state', 'u1'), ('r', 'u1'), ('load', 'u1'), ('sea', 'u1'),
+                           ('c0', '<u2'), ('c1', '<u2'), ('c2', '<u2'), ('c3', '<u2'), ('mem', 'u1'), ('esc', 'u1'), ('hp', 'u1'),
+                           ('sx', '<u2'), ('sy', '<u2')])   # x, y: 상인·낙타의 가운데 (아이콘), sx, sy: 상선 자리   # 실은 것 (자원 4), 남은 상인·낙타, 호위병, 체력 (상인·낙타 합 비율)
+    ARMY_SHIP_DT = np.dtype([('id', '<u2'), ('x', '<u2'), ('y', '<u2')])   # 바다를 건너는 사막 군대의 배 (sim/desert_army.py)
     PEN = struct.Struct('<HHBBffBBB')             # 목장 하나의 머리 (sim/pasture.py Pen)
     NATION = struct.Struct('<12f2HBB')         # 자원 3, 수입 3, 유황, 유황 수입, 자원마다 한도 4 (sim/storage.py), 병사 수, 건물 수, 살아 있음, 굶주림
 
@@ -103,7 +107,7 @@ class StateEncoder:
         a['state'] = u.state[:n]
         a['bits'] = (u.moving[:n].astype(np.uint8) | (u.aboard[:n].astype(np.uint8) << 1) | (u.air[:n].astype(np.uint8) << 2)
                      | ((u.freeze[:n] > 0).astype(np.uint8) << 3))   # 8: 얼어붙었다 (드래곤 눈보라)
-        return a, u.alive[:n] & (u.own[:n] < R.NEUTRAL)       # 야생 동물(드래곤)은 동물 칸으로 간다
+        return a, u.alive[:n] & ((u.own[:n] < R.NEUTRAL) | (u.own[:n] == R.CARAVAN_OWN) | (u.own[:n] == R.ARMY_OWN))   # 야생 동물(드래곤)은 동물 칸으로 간다, 사막 상단은 병사로
 
     def _builds(self):
         b = self.w.builds
@@ -237,6 +241,25 @@ class StateEncoder:
             parts.append(b''.join(out))
         else:
             parts.append(b'\0')
+        # 사막 상단 (sim/caravan.py): 나타난 것만 (안개 판이면 보이는 것만). load: 1 짐 (오는 길), 2 값 (돌아가는 길)
+        cs = [c for c in getattr(w, 'caravans', None).list if c.state > 0] if getattr(w, 'caravans', None) is not None else []
+        if V is not None and cs:
+            see = V.visible(self.nid, [w.caravans.center(c)[0] for c in cs], [w.caravans.center(c)[1] for c in cs])
+            cs = [c for c, v in zip(cs, see) if v or fr[c.own]]
+        a = np.zeros(len(cs), self.CARAVAN_DT)
+        for i, c in enumerate(cs):
+            ld = [int(np.clip(round(float(v)), 0, 65535)) for v in c.load]
+            cx, cy = w.caravans.center(c)
+            a[i] = (c.id, c.own, _q(cx), _q(cy), c.state, c.r, 1 if c.state < 3 else (2 if c.carry.sum() > 0.5 else 0), int(c.sea),
+                    *ld, len(w.caravans._alive(c.members)), len(w.caravans._alive(c.escorts)), int(np.clip(round(w.caravans.hp(c) * 255), 0, 255)),
+                    _q(c.x), _q(c.y))
+        parts.append(struct.pack('<H', len(a)) + a.tobytes())
+        ships = w.armies.ships() if getattr(w, 'armies', None) is not None else []   # 사막 군대의 배
+        if V is not None and ships:
+            see = V.visible(self.nid, [s[1] for s in ships], [s[2] for s in ships])
+            ships = [s for s, v in zip(ships, see) if v]
+        sa = np.array([(k, _q(x), _q(y)) for k, x, y in ships], self.ARMY_SHIP_DT) if ships else np.zeros(0, self.ARMY_SHIP_DT)
+        parts.append(struct.pack('<H', len(sa)) + sa.tobytes())
         return b''.join(parts)
 
 
@@ -286,4 +309,8 @@ def decode(blob: bytes) -> dict:
             pens.append({'b': b, 'gen': gen, 'own': own, 'kind': kind, 'cx': cx, 'cy': cy, 'done': bool(done), 'n': n,
                          'radii': radii, 'spots': sp.tolist()})
         out['pens'] = pens
+    if off < len(blob):
+        out['caravans'] = arr(StateEncoder.CARAVAN_DT)
+    if off < len(blob):
+        out['army_ships'] = arr(StateEncoder.ARMY_SHIP_DT)
     return out
